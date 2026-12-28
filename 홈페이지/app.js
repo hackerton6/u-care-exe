@@ -1,6 +1,6 @@
-// 화면: 신규임용자 체크리스트(check), 업무 도움받기와 검색 결과(home), 상황별 안내(guide), 학사력(cal), 진행 중인 업무(work), 규정 검색(rules), 행정실무 참고서(manual), 예산 지침(budget), 퇴직예정자 체크리스트(retire). 입력한 내용은 이 브라우저에만 저장합니다.
+// 화면: 신규임용자 체크리스트(check), 업무 도움받기와 검색 결과(home), 상황별 안내(guide), 규정 검색(rules), 행정실무 참고서(manual), 예산 지침(budget), 퇴직예정자 체크리스트(retire). 입력한 내용은 이 브라우저에만 저장합니다.
 (() => {
-  const PAGES = window.ULINI_PAGES, ITEMS = window.ULINI_ITEMS, RETIRE = window.ULINI_RETIRE, CAL = window.ULINI_CALENDAR, BUDGET = window.ULINI_BUDGET;
+  const PAGES = window.ULINI_PAGES, ITEMS = window.ULINI_ITEMS, RETIRE = window.ULINI_RETIRE, BUDGET = window.ULINI_BUDGET;
   const { load, save } = window.UliniStore, pet = window.Ulini;
   const main = document.getElementById('main');
   const TASKS = ITEMS.filter((i) => !i.ref), REFS = ITEMS.filter((i) => i.ref);
@@ -54,89 +54,11 @@
   const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const parse = (v) => { const [y, m, d] = v.split('-').map(Number); return new Date(y, m - 1, d); };
   const daysLeft = (v) => Math.round((parse(v) - parse(ymd(new Date()))) / 864e5);
-  const dueText = (n) => (n < 0 ? `${-n}일 지남` : n === 0 ? '오늘' : n === 1 ? '내일' : `${n}일 남음`);
-
-  let worklist = load('works', []);
-  // 예전에 신규임용자 체크리스트의 '내 할 일'에 적어 둔 것은 지우지 않고 진행 중인 업무로 옮깁니다.
-  const oldTodos = load('todos', []);
-  if (oldTodos.length) { worklist.push(...oldTodos); save('works', worklist); save('todos', []); }
   let checks = load('checks', {});
   const retireChecks = load('retireChecks', {}); // 신규 임용 체크와 따로 저장합니다.
-  const addWork = (text, date) => { worklist.push({ text, date, done: false }); save('works', worklist); };
-
   const BITEMS = BUDGET.sections.flatMap((s) => s.items);
-  // 학사력. 일정은 calendar.js에 있습니다.
   const DAYS = '일월화수목금토';
   const md = (v) => { const d = parse(v); return `${d.getMonth() + 1}월\u00a0${d.getDate()}일(${DAYS[d.getDay()]})`; };
-  const span = (e) => md(e.s) + (e.e === e.s ? '' : ' ~ ' + (e.e.slice(0, 4) === e.s.slice(0, 4) ? '' : e.e.slice(0, 4) + '년 ') + md(e.e));
-  const whenText = (e) => (daysLeft(e.e) < 0 ? '지난 일정' : daysLeft(e.s) <= 0 && e.e !== e.s ? '진행 중' : dueText(daysLeft(e.s)));
-  function eventRow(e) {
-    const ranged = e.e !== e.s, text = e.t + (ranged ? ' 마감' : '');
-    const has = () => worklist.some((t) => t.text === text && t.date === e.e);
-    const add = h('button', { className: 'btn small', 'aria-label': `${text} 진행 중인 업무에 추가`, onclick: () => {
-      if (!has()) addWork(text, e.e);
-      mark(); pet.cheer(`${md(e.e)}로 적어 뒀어요! ‘진행 중인 업무’ 메뉴에 있어요.`);
-    } });
-    const mark = () => { add.textContent = has() ? '추가됨' : '업무에 추가'; add.disabled = has(); };
-    mark();
-    return h('li', { className: 'event' + (daysLeft(e.e) < 0 ? ' past' : '') },
-      h('i', { className: 'dot ' + e.k }),
-      h('div', {}, h('strong', {}, e.t), h('div', { className: 'when' }, span(e)),
-        h('div', { className: 'meta' }, `${CAL.kinds[e.k]} · ${whenText(e)}`), e.note && h('div', { className: 'meta' }, e.note)),
-      daysLeft(e.e) >= 0 && add);
-  }
-  function calendar(id) {
-    const months = [];
-    for (let d = parse(CAL.from + '-01'); ymd(d).slice(0, 7) <= CAL.to; d.setMonth(d.getMonth() + 1)) months.push(ymd(d).slice(0, 7));
-    const today = ymd(new Date()), now = today.slice(0, 7);
-    const asked = id && id.slice(0, 4) + '-' + id.slice(4);
-    let cur = months.includes(asked) ? asked : now < CAL.from ? CAL.from : now > CAL.to ? CAL.to : now;
-    let kind = '', day = '';
-    const box = h('div', { className: 'cal' });
-    const strip = h('div', { className: 'months', role: 'group', 'aria-label': '월 선택' });
-    const kinds = h('div', { className: 'kinds', role: 'group', 'aria-label': '일정 종류' });
-    const go = (m) => { cur = m; day = ''; draw(); };
-    const on = (v) => CAL.events.filter((e) => e.s <= v && e.e >= v && (!kind || e.k === kind));
-    // 다시 그린 뒤에도 키보드 위치를 유지합니다.
-    function draw() {
-      const key = document.activeElement && document.activeElement.dataset.key;
-      const [y, m] = cur.split('-').map(Number), i = months.indexOf(cur), last = new Date(y, m, 0).getDate();
-      strip.replaceChildren(...months.map((x) => { const b = h('button', { 'aria-pressed': String(x === cur), 'aria-label': `${x.slice(0, 4)}년 ${+x.slice(5)}월`, onclick: () => go(x) }, `${+x.slice(5)}월`); b.dataset.key = x; return b; }));
-      kinds.replaceChildren(...[['', '전체'], ...Object.entries(CAL.kinds)].map(([k, l]) => { const b = h('button', { 'aria-pressed': String(k === kind), onclick: () => { kind = k; day = ''; draw(); } }, k && h('i', { className: 'dot ' + k }), l); b.dataset.key = 'k' + k; return b; }));
-      const cells = Array.from({ length: parse(cur + '-01').getDay() }, () => h('span'));
-      for (let n = 1; n <= last; n++) {
-        const v = `${cur}-${String(n).padStart(2, '0')}`, ev = on(v), all = CAL.events.filter((e) => e.s <= v && e.e >= v);
-        const red = parse(v).getDay() === 0 || all.some((e) => e.k === 'hol');
-        const b = h('button', { className: 'day' + (red ? ' red' : '') + (ev.some((e) => e.k === 'off') ? ' off' : '') + (v === today ? ' today' : ''),
-          disabled: !ev.length, 'aria-pressed': String(v === day), 'aria-label': md(v) + (ev.length ? ': ' + ev.map((e) => e.t).join(', ') : ''),
-          onclick: () => { day = day === v ? '' : v; draw(); } }, String(n),
-          h('span', { className: 'dots-row' }, [...new Set(ev.map((e) => e.k))].filter((k) => k !== 'off').map((k) => h('i', { className: 'dot ' + k }))));
-        b.dataset.key = v; cells.push(b);
-      }
-      const list = day ? on(day) : CAL.events.filter((e) => e.s.slice(0, 7) <= cur && e.e.slice(0, 7) >= cur && (!kind || e.k === kind));
-      const step = (d, l) => { const b = h('button', { className: 'btn small', disabled: !months[i + d], onclick: () => go(months[i + d]) }, l); b.dataset.key = 's' + d; return b; };
-      box.replaceChildren(
-        h('section', { className: 'panel ledge' }, h('div', { className: 'cal-head' }, step(-1, '이전 달'), h('h2', { 'aria-live': 'polite' }, `${y}년 ${m}월`), step(1, '다음 달')),
-          h('div', { className: 'grid' }, [...DAYS].map((x) => h('span', { className: 'dow' + (x === '일' ? ' red' : '') }, x)), cells)),
-        h('section', { className: 'panel' }, h('h2', {}, day ? `${md(day)} 일정` : `${m}월 일정`),
-          day && h('button', { className: 'x', onclick: () => { day = ''; draw(); } }, `${m}월 전체 보기`),
-          list.length ? h('ul', { className: 'rows' }, list.map(eventRow)) : h('p', { className: 'note' }, '이 달에는 해당하는 일정이 없어요.')));
-      const back = key && [...document.querySelectorAll('main [data-key]')].find((b) => b.dataset.key === key && !b.disabled);
-      if (back) back.focus({ preventScroll: true });
-    }
-    draw();
-    return [h('h1', {}, CAL.title), h('p', { className: 'lead' }, '날짜를 누르면 그날 일정만 볼 수 있어요. 필요한 일정은 진행 중인 업무에 담아 두세요.'),
-      h('div', { className: 'links' }, h('a', { href: '#work' }, '진행 중인 업무 보기')),
-      strip, kinds, box,
-      h('p', { className: 'note' }, '수업일수 1/4선과 3/4선은 각각 개강일로부터 4주, 12주가 지난 날이에요. 학사일정은 사정에 따라 변경될 수 있어요.')];
-  }
-  function upcoming() {
-    const next = CAL.events.filter((e) => daysLeft(e.e) >= 0 && e.k !== 'off').slice(0, 4);
-    return h('section', { className: 'panel group' }, h('h2', {}, '다가오는 학사일정'),
-      next.length ? h('ul', { className: 'rows' }, next.map(eventRow)) : h('p', { className: 'note' }, `${CAL.title} 일정이 모두 끝났어요.`),
-      h('div', { className: 'links' }, h('a', { href: '#cal' }, '학사력 전체 보기')));
-  }
-
   let query = ''; // 검색어는 주소에 남기지 않습니다.
   function searchForm(value = '') {
     const input = h('input', { type: 'search', value, placeholder: '예: 출장비 정산은 언제까지?', 'aria-label': '업무 검색' });
@@ -146,45 +68,6 @@
       ask(query);
       if (location.hash === '#home') render(); else location.hash = 'home';
     } }, input, h('button', { className: 'btn main' }, '물어보기'));
-  }
-
-  function workList() {
-    const box = h('div'), keep = () => save('works', worklist);
-    const row = (t) => {
-      const n = t.date ? daysLeft(t.date) : null;
-      return h('li', { className: 'todo' + (t.done ? ' done' : '') },
-        h('label', {}, h('input', { type: 'checkbox', checked: t.done, onchange: () => {
-          t.done = !t.done; keep(); draw();
-          if (t.done) pet.cheer('하나 끝냈어요! 잘했어요!');
-        } }), h('span', {}, t.text, n != null && h('span', { className: 'when' }, `${t.date.slice(0, 4)}년 ${md(t.date)}`))),
-        n != null && !t.done && h('span', { className: 'due' + (n <= 3 ? ' soon' : ''), title: t.date }, dueText(n)),
-        h('button', { className: 'x', 'aria-label': `${t.text} 지우기`, onclick: () => { worklist = worklist.filter((x) => x !== t); keep(); draw(); } }, '지우기'));
-    };
-    const ul = (a) => h('ul', { className: 'rows' }, a.map(row));
-    function draw() {
-      const sorted = [...worklist].sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
-      const now = sorted.filter((t) => !t.done), done = sorted.filter((t) => t.done);
-      box.replaceChildren(h('h3', {}, `진행 중 ${now.length}개`), now.length ? ul(now) : h('p', { className: 'note' }, '진행 중인 업무가 없어요. 아래에 직접 적거나 학사력에서 담아 보세요.'),
-        ...(done.length ? [h('h3', {}, `끝낸 업무 ${done.length}개`), ul(done)] : []));
-    }
-    draw();
-    const text = h('input', { type: 'text', required: true, maxLength: 80, placeholder: '업무', 'aria-label': '업무' });
-    const date = h('input', { type: 'date', 'aria-label': '마감일' });
-    return [box, h('h3', {}, '할 일 추가'), h('form', { className: 'add', onsubmit: (e) => {
-      e.preventDefault();
-      if (!text.value.trim()) return;
-      addWork(text.value.trim(), date.value);
-      draw(); text.value = ''; date.value = ''; text.focus();
-      pet.say('적어 뒀어요!');
-    } }, text, date, h('button', { className: 'btn' }, '추가')),
-    h('p', { className: 'note' }, '이 브라우저에만 저장됩니다. 이름, 계좌번호 같은 개인정보는 적지 마세요.')];
-  }
-
-  // 재직자가 일정과 마감을 챙기는 화면입니다. 학사력과 출장 정산 마감이 여기에 담깁니다.
-  function works() {
-    return [h('h1', {}, '진행 중인 업무'), h('p', { className: 'lead' }, '학사력에서 담은 일정과 직접 적은 업무를 마감일 순으로 관리해요.'),
-      h('div', { className: 'links' }, h('a', { href: '#cal' }, '학사력에서 일정 담기')),
-      h('section', { className: 'panel ledge work' }, h('h2', {}, '내 업무'), workList())];
   }
 
   function home() {
@@ -198,7 +81,6 @@
       h('div', { className: 'cols' },
         h('section', { className: 'panel ledge' }, h('h2', {}, '자주 하는 업무'),
           h('ul', { className: 'rows' }, GUIDES.map((g) => h('li', {}, h('a', { className: 'row-link', href: '#guide-' + g.id }, h('strong', {}, g.t), h('span', {}, g.d))))))),
-      upcoming(),
     ];
   }
 
@@ -213,14 +95,14 @@
     if (!g) return home();
     let calc = null;
     if (g.trip) {
-      const end = h('input', { type: 'date', required: true, id: 'tripEnd' });
+      const end = h('input', { type: 'date', required: true, id: 'tripEnd' }), out = h('p', { role: 'status' });
       calc = h('div', { className: 'calc' }, h('label', { htmlFor: 'tripEnd' }, h('strong', {}, '국내출장이 끝나는 날')),
         h('form', { onsubmit: (e) => {
           e.preventDefault();
           const d = parse(end.value); d.setDate(d.getDate() + 7);
-          addWork('국내출장 정산하기', ymd(d));
-          pet.cheer(`${d.getMonth() + 1}월 ${d.getDate()}일까지예요. ‘진행 중인 업무’에 적어 뒀어요!`);
-        } }, end, h('button', { className: 'btn main' }, '정산 마감을 진행 중인 업무에 추가')));
+          out.textContent = `${md(ymd(d))}까지 정산하세요.`;
+          pet.cheer(`${md(ymd(d))}까지예요!`);
+        } }, end, h('button', { className: 'btn main' }, '정산 마감일 보기')), out);
     }
     if (g.contractDate) {
       // 21일 전은 재무처 일정 예시(11월 9일 접수, 11월 30일 시작)와 같습니다. 주말이면 앞선 금요일로 당깁니다.
@@ -234,11 +116,9 @@
           while (d.getDay() % 6 === 0) d.setDate(d.getDate() - 1);
           const due = ymd(d), when = `${d.getFullYear()}년 ${md(due)}`;
           if (daysLeft(due) < 0) { out.textContent = `접수 기한이 ${when}로 이미 지났어요. 계약팀과 먼저 상의하고, 불가피한 사유를 요청 사유서에 적어 주세요.`; return; }
-          const text = `용역 계약 요구서 접수(${md(start.value)} 시작)`;
-          if (!worklist.some((t) => t.text === text && t.date === due)) addWork(text, due);
-          out.textContent = `${when}까지 접수하세요. ‘진행 중인 업무’에 적어 뒀어요. 공휴일이 끼어 있으면 더 일찍 접수해 주세요.`;
+          out.textContent = `${when}까지 접수하세요. 공휴일이 끼어 있으면 더 일찍 접수해 주세요.`;
           pet.cheer(`${md(due)}까지 접수하면 돼요!`);
-        } }, h('label', { htmlFor: 'contractStart' }, '계약 희망일(과업 시작일)'), start, h('label', { htmlFor: 'contractSize' }, '계약금액'), size, h('button', { className: 'btn main' }, '기한을 진행 중인 업무에 추가')), out);
+        } }, h('label', { htmlFor: 'contractStart' }, '계약 희망일(과업 시작일)'), start, h('label', { htmlFor: 'contractSize' }, '계약금액'), size, h('button', { className: 'btn main' }, '접수 기한 보기')), out);
     }
     const src = (g.pages || []).map((t) => PAGES.find((p) => p.t === t)).filter(Boolean);
     return [
@@ -263,8 +143,6 @@
   const INDEX = [
     ...window.ULINI_GUIDES.map((g) => ({ t: g.t, c: '업무 도움받기 / ' + g.contact, s: g.steps.join(' '), k: g.k, links: [{ l: '순서 보기', u: '#guide-' + g.id }], seen: true })),
     ...BUDGET.sections.flatMap((sec) => sec.items.map((i) => ({ t: i.t, c: `2027 예산 지침서(안) ${i.p[0]}쪽 / ${sec.t}`, s: i.b.map(plain).join(' '), k: i.k, links: [{ l: '예산 지침에서 보기', u: '#budget-' + i.id }, { l: `원본 ${i.p[0]}쪽`, u: '#budget-p' + i.p[0] }], seen: true }))),
-    { t: CAL.title, c: '학사력', s: '개강, 수강신청, 등록, 시험, 방학, 휴일을 월별 달력으로 볼 수 있어요.', k: '학사일정 학사달력 캘린더 공휴일 일정', links: [{ l: '학사력 보기', u: '#cal' }], seen: true },
-    ...CAL.events.map((e) => ({ t: e.t, c: '학사력 / ' + CAL.kinds[e.k], s: `${e.s.slice(0, 4)}년 ${span(e)}` + (e.note ? ` / ${e.note}` : ''), k: '', links: [{ l: '학사력에서 보기', u: '#cal-' + e.s.slice(0, 7).replace('-', '') }], seen: true })),
     ...[...RETIRE.tasks, ...RETIRE.refs].map((i) => ({ t: i.t, c: '퇴직예정자 체크리스트' + (i.contact ? ' / ' + i.contact : ''), s: i.b.map(plain).join(' '), k: '퇴직 퇴사 ' + (i.k || ''), links: [{ l: '퇴직예정자 체크리스트에서 보기', u: '#retire-' + i.id }], seen: true })),
     ...ITEMS.map((i) => ({ t: i.t, c: i.contact || '신규 임용 안내문', s: i.b, k: '', links: i.links, seen: true })),
     ...PAGES.map((p) => ({ t: p.t, c: p.c, s: p.s, k: p.k, links: [{ l: '학교 원문 열기', u: p.u }], seen: Boolean(p.s) })),
@@ -422,7 +300,7 @@
         h('p', {}, (d.s.length > 260 ? d.s.slice(0, 260) + '…' : d.s) || '아직 검토한 요약이 없어요. 원문에서 확인해 주세요.'),
         h('div', { className: 'links' }, d.links.map((l) => ext(l.l, l.u))))))
         : h('p', {}, '‘출장’, ‘휴가’, ‘법인카드’처럼 업무 이름만 넣어 보세요.'),
-      h('p', { className: 'note' }, `행정실무 참고서 ${PAGES.length}개 페이지와 신규 임용·퇴직예정자 안내문, 학사력, 부서 안내문에서 검색한 결과예요.`),
+      h('p', { className: 'note' }, `행정실무 참고서 ${PAGES.length}개 페이지와 신규 임용·퇴직예정자 안내문, 부서 안내문에서 검색한 결과예요.`),
       h('div', { className: 'links' }, h('a', { href: '#rules', onclick: () => { ruleQuery = q; } }, `학교 규정에서 ‘${q}’ 찾기`)));
   }
 
@@ -652,12 +530,12 @@
   function render() {
     takeKey();
     const [view, ...rest] = location.hash.slice(1).split('-'), id = rest.join('-');
-    const page = view === 'home' || view === 'find' ? home() : view === 'retire' ? retire() : view === 'cal' ? calendar(id) : view === 'work' ? works() : view === 'rules' ? rulesPage(id) : view === 'manual' ? manual() : view === 'guide' ? guide(id) : check(); // 첫 화면은 신규임용자 체크리스트입니다.
+    const page = view === 'home' || view === 'find' ? home() : view === 'retire' ? retire() : view === 'rules' ? rulesPage(id) : view === 'manual' ? manual() : view === 'guide' ? guide(id) : check(); // 첫 화면은 신규임용자 체크리스트입니다.
     // 제목과 바로 뒤의 안내, 검색, 진행률은 짙은 띠로 묶습니다.
     const nodes = page.flat().filter((n) => n), cut = nodes.findIndex((n) => !n.matches('h1, .back, .lead, .progress, .search, .links, .next.up'));
     const head = cut < 0 ? nodes.length : cut;
     main.replaceChildren(h('header', { className: 'hero' }, nodes.slice(0, head)), ...nodes.slice(head));
-    const cur = ['guide', 'find', 'rules', 'manual', 'budget'].includes(view) ? 'home' : ['home', 'cal', 'work', 'retire'].includes(view) ? view : 'check';
+    const cur = ['guide', 'find', 'rules', 'manual', 'budget'].includes(view) ? 'home' : ['home', 'retire'].includes(view) ? view : 'check';
     document.querySelectorAll('.top nav a').forEach((a) => (a.hash === '#' + cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (!first) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
     const spot = ['retire', 'budget', 'manual', 'rules'].includes(view) && id && document.getElementById(view + '-' + id);
@@ -688,10 +566,8 @@
     r.addEventListener('change', () => { pet.setOutfit(r.value); pet.say('어때요, 잘 어울려요?'); });
   });
 
-  // 첫 인사: 마감이 가까우면 먼저 알려 줍니다.
+  // 첫 인사
   setTimeout(() => {
-    const soon = worklist.filter((t) => !t.done && t.date && daysLeft(t.date) <= 3).sort((a, b) => a.date.localeCompare(b.date))[0];
-    if (soon) pet.say(`‘${soon.text}’ 마감, ${dueText(daysLeft(soon.date))}이에요!`, 6000);
-    else if (!query) pet.say(pet.walking ? '안녕하세요, 울리니예요! 저를 끌어서 카드 위에 올려 보세요.' : '안녕하세요, 울리니예요! 위의 ‘돌아다니기’를 누르면 걸을게요.', 5500);
+    if (!query) pet.say(pet.walking ? '안녕하세요, 울리니예요! 저를 끌어서 카드 위에 올려 보세요.' : '안녕하세요, 울리니예요! 위의 ‘돌아다니기’를 누르면 걸을게요.', 5500);
   }, 900);
 })();
