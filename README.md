@@ -1,8 +1,8 @@
 # U-CARE | 울산대학교 교직원 업무 안내
 
-<a href="https://hackerton6.github.io/u-care/"><img src="images/ulini-walk.svg" width="100%" alt="걸어 다니는 울리니. 누르면 U-CARE 홈페이지가 열립니다"></a>
+<a href="https://hackerton6.github.io/u-care/demo.html"><img src="images/desk-demo.gif" width="100%" alt="화면을 걸어 다니다가 누르면 반응하고, 두 번 누르면 말풍선으로 할 일을 안내하는 울리니. 누르면 데모가 열립니다"></a>
 
-<sub>울리니를 누르면 홈페이지가 열립니다. 거기서는 직접 끌고 놀 수 있어요.</sub>
+**[👉 울리니 데모 직접 해 보기](https://hackerton6.github.io/u-care/demo.html)** | 설치하면 바탕화면을 돌아다니는 울리니를 설치 없이 만져 볼 수 있습니다.
 
 신규임용자와 퇴직예정자 체크리스트와 업무 안내를 한곳에서 보고, 궁금한 업무는 **학교 AI**에 물어보는 도우미입니다. 캐릭터 울리니가 화면을 걸어 다닙니다.
 

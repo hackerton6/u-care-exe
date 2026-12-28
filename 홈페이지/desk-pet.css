@@ -1,0 +1,25 @@
+.dp { position: fixed; left: 0; top: 0; z-index: 50; width: 196px; height: 196px; pointer-events: none; will-change: transform; }
+.dp-shadow { position: absolute; left: 71px; bottom: 7px; width: 54px; height: 6px; border-radius: 50%; background: #000; opacity: .12; }
+.dp-actor { position: absolute; left: 34px; bottom: 8px; width: 128px; height: 170.667px; transform-origin: 50% 96.875%; pointer-events: auto; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dp-actor:focus { outline: none; } .dp-actor:focus-visible { outline: 3px solid #8a6413; border-radius: 16px; }
+.dp.drag .dp-actor { cursor: grabbing; }
+.dp-actor img { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }
+.dp-actor img.on { visibility: visible; }
+.dp-label { position: absolute; left: 50%; top: 0; transform: translateX(-50%); padding: 3px 7px; border-radius: 9px; background: #efffd1; color: #314d34; font-size: 12px; line-height: 1.4; white-space: nowrap; opacity: 0; }
+.dp-chat { position: fixed; left: 0; top: 0; z-index: 51; box-sizing: border-box; width: min(380px, calc(100vw - 16px)); padding: 15px 20px 18px; border-radius: 22px; background: #fff; color: #314d34; font-size: 15px; line-height: 1.6; filter: drop-shadow(0 3px 10px rgb(42 68 46 / .28)); }
+.dp-tail { position: absolute; bottom: -19px; border: 14px solid transparent; border-top: 20px solid #fff; border-bottom: 0; }
+.dp-chat header, .dp-chat footer { display: flex; align-items: center; gap: 4px; }
+.dp-chat header b { flex: 1; } .dp-chat footer { margin-top: 12px; font-size: 13px; color: #606e60; }
+.dp-chat header button, .dp-chat footer button { min-width: 32px; min-height: 32px; border: 0; background: none; color: #606e60; font: inherit; font-size: 20px; cursor: pointer; }
+.dp-chat footer button { padding: 0 10px 0 0; font-size: 13px; color: #314d34; }
+.dp-body { max-height: min(340px, calc(100vh - 330px)); min-height: 60px; overflow: auto; }
+.dp-chat h3 { margin: 0 0 10px; font-size: 21px; line-height: 1.4; } .dp-chat p { margin: 0 0 10px; white-space: pre-line; }
+.dp-row { display: flex; flex-wrap: wrap; } .dp-row[hidden] { display: none; }
+.dp-row button { margin: 3px 7px 3px 0; padding: 7px 12px; border: 1px solid #c3d0b6; border-radius: 3px; background: #fff; color: #314d34; font: inherit; cursor: pointer; }
+.dp-row button:hover, .dp-menu button:hover { background: #eef5e6; }
+.dp-links { display: flex; flex-wrap: wrap; gap: 4px 14px; } .dp-links a { color: #1b5140; }
+.dp-menu { position: fixed; z-index: 52; min-width: 200px; padding: 4px; border: 1px solid #b9c2b5; background: #fff; box-shadow: 0 6px 18px rgb(0 0 0 / .2); }
+.dp-menu button { display: block; width: 100%; padding: 7px 14px; border: 0; background: none; color: #14231d; font: inherit; font-size: 14px; text-align: left; cursor: pointer; } .dp-menu button:disabled { color: #788078; }
+.dp-game { position: relative; height: 190px; margin-bottom: 8px; border-radius: 12px; background: #0e2219; color: #e6f4e6; overflow: hidden; } .dp-game p { padding: 8px 12px; margin: 0; font-size: 13px; font-weight: 700; white-space: pre; }
+.dp-star { position: absolute; width: 48px; height: 48px; border: 0; border-radius: 50%; background: #c9ff4b; color: #0e2219; font-size: 22px; cursor: pointer; }
+.dp-chat[hidden], .dp-menu[hidden], .dp-star[hidden] { display: none; }
