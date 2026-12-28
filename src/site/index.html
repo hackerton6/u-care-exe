@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>U-CARE | 교직원 업무 안내</title>
+<link rel="icon" href="assets/anim8.png">
+<link rel="stylesheet" href="f/package/dist/web/variable/pretendardvariable.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#check">U-CARE</a>
+  <nav aria-label="주 메뉴">
+    <a href="#check">신규임용자 체크리스트</a>
+    <a href="#work">진행 중인 업무</a>
+    <a href="#home">업무 도움받기</a>
+    <a href="#cal">학사력</a>
+    <a href="#retire">퇴직예정자 체크리스트</a>
+  </nav>
+  <button id="walkBtn" class="btn"></button>
+  <div class="menu-wrap">
+    <button id="menuBtn" class="btn" aria-expanded="false" aria-controls="menu">울리니 메뉴</button>
+    <div id="menu" class="menu" hidden>
+     <button id="gameBtn" class="menu-item">10초 놀기</button>
+      <fieldset>
+        <legend>옷장</legend>
+        <label><input type="radio" name="outfit" value="none"> 기본</label>
+        <label><input type="radio" name="outfit" value="varsity"> 과잠</label>
+        <label><input type="radio" name="outfit" value="graduation"> 졸업 가운</label>
+      </fieldset>
+    </div>
+  </div>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<div id="ground" class="ground" aria-hidden="true"></div>
+<div id="hud" class="hud" hidden></div>
+<div id="bubble" class="bubble" role="status" hidden></div>
+<div id="pet" class="pet" role="button" tabindex="0" aria-label="울리니. 누르면 반응하고, 좌우 화살표 키로 움직일 수 있어요."></div>
+
+<script src="data.js"></script>
+<script src="retire.js"></script>
+<script src="calendar.js"></script>
+<script src="budget.js"></script>
+<script src="guides.js"></script>
+<script src="pet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
