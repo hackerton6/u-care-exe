@@ -1,6 +1,6 @@
-// 화면: 신규임용자 체크리스트(check), 업무 도움받기와 검색 결과(home), 상황별 안내(guide), 규정 검색(rules), 행정실무 참고서(manual), 예산 지침(budget), 퇴직예정자 체크리스트(retire). 입력한 내용은 이 브라우저에만 저장합니다.
+// 화면: 신규임용자 체크리스트(check), 업무 도움받기와 검색 결과(home), 상황별 안내(guide), 규정 검색(rules), 행정실무 참고서(manual), 예산 지침(budget), 학사력(cal), 퇴직예정자 체크리스트(retire). 입력한 내용은 이 브라우저에만 저장합니다.
 (() => {
-  const PAGES = window.ULINI_PAGES, ITEMS = window.ULINI_ITEMS, RETIRE = window.ULINI_RETIRE, BUDGET = window.ULINI_BUDGET;
+  const PAGES = window.ULINI_PAGES, ITEMS = window.ULINI_ITEMS, RETIRE = window.ULINI_RETIRE, CAL = window.ULINI_CALENDAR, BUDGET = window.ULINI_BUDGET;
   const { load, save } = window.UliniStore, pet = window.Ulini;
   const main = document.getElementById('main');
   const TASKS = ITEMS.filter((i) => !i.ref), REFS = ITEMS.filter((i) => i.ref);
@@ -59,6 +59,58 @@
   const BITEMS = BUDGET.sections.flatMap((s) => s.items);
   const DAYS = '일월화수목금토';
   const md = (v) => { const d = parse(v); return `${d.getMonth() + 1}월\u00a0${d.getDate()}일(${DAYS[d.getDay()]})`; };
+  // 학사력. 일정은 calendar.js에 있습니다.
+  const dueText = (n) => (n < 0 ? `${-n}일 지남` : n === 0 ? '오늘' : n === 1 ? '내일' : `${n}일 남음`);
+  const span = (e) => md(e.s) + (e.e === e.s ? '' : ' ~ ' + (e.e.slice(0, 4) === e.s.slice(0, 4) ? '' : e.e.slice(0, 4) + '년 ') + md(e.e));
+  const whenText = (e) => (daysLeft(e.e) < 0 ? '지난 일정' : daysLeft(e.s) <= 0 && e.e !== e.s ? '진행 중' : dueText(daysLeft(e.s)));
+  const eventRow = (e) => h('li', { className: 'event' + (daysLeft(e.e) < 0 ? ' past' : '') },
+    h('i', { className: 'dot ' + e.k }),
+    h('div', {}, h('strong', {}, e.t), h('div', { className: 'when' }, span(e)),
+      h('div', { className: 'meta' }, `${CAL.kinds[e.k]} · ${whenText(e)}`), e.note && h('div', { className: 'meta' }, e.note)));
+  function calendar(id) {
+    const months = [];
+    for (let d = parse(CAL.from + '-01'); ymd(d).slice(0, 7) <= CAL.to; d.setMonth(d.getMonth() + 1)) months.push(ymd(d).slice(0, 7));
+    const today = ymd(new Date()), now = today.slice(0, 7);
+    const asked = id && id.slice(0, 4) + '-' + id.slice(4);
+    let cur = months.includes(asked) ? asked : now < CAL.from ? CAL.from : now > CAL.to ? CAL.to : now;
+    let kind = '', day = '';
+    const box = h('div', { className: 'cal' });
+    const strip = h('div', { className: 'months', role: 'group', 'aria-label': '월 선택' });
+    const kinds = h('div', { className: 'kinds', role: 'group', 'aria-label': '일정 종류' });
+    const go = (m) => { cur = m; day = ''; draw(); };
+    const on = (v) => CAL.events.filter((e) => e.s <= v && e.e >= v && (!kind || e.k === kind));
+    // 다시 그린 뒤에도 키보드 위치를 유지합니다.
+    function draw() {
+      const key = document.activeElement && document.activeElement.dataset.key;
+      const [y, m] = cur.split('-').map(Number), i = months.indexOf(cur), last = new Date(y, m, 0).getDate();
+      strip.replaceChildren(...months.map((x) => { const b = h('button', { 'aria-pressed': String(x === cur), 'aria-label': `${x.slice(0, 4)}년 ${+x.slice(5)}월`, onclick: () => go(x) }, `${+x.slice(5)}월`); b.dataset.key = x; return b; }));
+      kinds.replaceChildren(...[['', '전체'], ...Object.entries(CAL.kinds)].map(([k, l]) => { const b = h('button', { 'aria-pressed': String(k === kind), onclick: () => { kind = k; day = ''; draw(); } }, k && h('i', { className: 'dot ' + k }), l); b.dataset.key = 'k' + k; return b; }));
+      const cells = Array.from({ length: parse(cur + '-01').getDay() }, () => h('span'));
+      for (let n = 1; n <= last; n++) {
+        const v = `${cur}-${String(n).padStart(2, '0')}`, ev = on(v), all = CAL.events.filter((e) => e.s <= v && e.e >= v);
+        const red = parse(v).getDay() === 0 || all.some((e) => e.k === 'hol');
+        const b = h('button', { className: 'day' + (red ? ' red' : '') + (ev.some((e) => e.k === 'off') ? ' off' : '') + (v === today ? ' today' : ''),
+          disabled: !ev.length, 'aria-pressed': String(v === day), 'aria-label': md(v) + (ev.length ? ': ' + ev.map((e) => e.t).join(', ') : ''),
+          onclick: () => { day = day === v ? '' : v; draw(); } }, String(n),
+          h('span', { className: 'dots-row' }, [...new Set(ev.map((e) => e.k))].filter((k) => k !== 'off').map((k) => h('i', { className: 'dot ' + k }))));
+        b.dataset.key = v; cells.push(b);
+      }
+      const list = day ? on(day) : CAL.events.filter((e) => e.s.slice(0, 7) <= cur && e.e.slice(0, 7) >= cur && (!kind || e.k === kind));
+      const step = (d, l) => { const b = h('button', { className: 'btn small', disabled: !months[i + d], onclick: () => go(months[i + d]) }, l); b.dataset.key = 's' + d; return b; };
+      box.replaceChildren(
+        h('section', { className: 'panel ledge' }, h('div', { className: 'cal-head' }, step(-1, '이전 달'), h('h2', { 'aria-live': 'polite' }, `${y}년 ${m}월`), step(1, '다음 달')),
+          h('div', { className: 'grid' }, [...DAYS].map((x) => h('span', { className: 'dow' + (x === '일' ? ' red' : '') }, x)), cells)),
+        h('section', { className: 'panel' }, h('h2', {}, day ? `${md(day)} 일정` : `${m}월 일정`),
+          day && h('button', { className: 'x', onclick: () => { day = ''; draw(); } }, `${m}월 전체 보기`),
+          list.length ? h('ul', { className: 'rows' }, list.map(eventRow)) : h('p', { className: 'note' }, '이 달에는 해당하는 일정이 없어요.')));
+      const back = key && [...document.querySelectorAll('main [data-key]')].find((b) => b.dataset.key === key && !b.disabled);
+      if (back) back.focus({ preventScroll: true });
+    }
+    draw();
+    return [h('a', { className: 'back', href: '#home' }, '업무 도움받기로 돌아가기'), h('h1', {}, CAL.title), h('p', { className: 'lead' }, '날짜를 누르면 그날 일정만 볼 수 있어요.'),
+      strip, kinds, box,
+      h('p', { className: 'note' }, '수업일수 1/4선과 3/4선은 각각 개강일로부터 4주, 12주가 지난 날이에요. 학사일정은 사정에 따라 변경될 수 있어요.')];
+  }
   let query = ''; // 검색어는 주소에 남기지 않습니다.
   function searchForm(value = '') {
     const input = h('input', { type: 'search', value, placeholder: '예: 출장비 정산은 언제까지?', 'aria-label': '업무 검색' });
@@ -75,7 +127,7 @@
       h('h1', {}, '무슨 일을 하려고 하세요?'),
       h('p', { className: 'lead' }, '궁금한 업무를 물어보면 학교 AI가 규정과 업무 안내를 읽고 답해요. 근거가 된 원문도 함께 보여 드려요.'),
       searchForm(query),
-      h('div', { className: 'links' }, h('a', { href: '#rules' }, '부서별 규정 검색'), h('a', { href: '#manual' }, '행정실무 참고서 전체 보기')),
+      h('div', { className: 'links' }, h('a', { href: '#rules' }, '부서별 규정 검색'), h('a', { href: '#manual' }, '행정실무 참고서 전체 보기'), h('a', { href: '#cal' }, '학사력')),
       query && answer && answer.q === query && answer.node,
       query && results(query),
       h('div', { className: 'cols' },
@@ -143,6 +195,8 @@
   const INDEX = [
     ...window.ULINI_GUIDES.map((g) => ({ t: g.t, c: '업무 도움받기 / ' + g.contact, s: g.steps.join(' '), k: g.k, links: [{ l: '순서 보기', u: '#guide-' + g.id }], seen: true })),
     ...BUDGET.sections.flatMap((sec) => sec.items.map((i) => ({ t: i.t, c: `2027 예산 지침서(안) ${i.p[0]}쪽 / ${sec.t}`, s: i.b.map(plain).join(' '), k: i.k, links: [{ l: '예산 지침에서 보기', u: '#budget-' + i.id }, { l: `원본 ${i.p[0]}쪽`, u: '#budget-p' + i.p[0] }], seen: true }))),
+    { t: CAL.title, c: '학사력', s: '개강, 수강신청, 등록, 시험, 방학, 휴일을 월별 달력으로 볼 수 있어요.', k: '학사일정 학사달력 캘린더 공휴일 일정', links: [{ l: '학사력 보기', u: '#cal' }], seen: true },
+    ...CAL.events.map((e) => ({ t: e.t, c: '학사력 / ' + CAL.kinds[e.k], s: `${e.s.slice(0, 4)}년 ${span(e)}` + (e.note ? ` / ${e.note}` : ''), k: '', links: [{ l: '학사력에서 보기', u: '#cal-' + e.s.slice(0, 7).replace('-', '') }], seen: true })),
     ...[...RETIRE.tasks, ...RETIRE.refs].map((i) => ({ t: i.t, c: '퇴직예정자 체크리스트' + (i.contact ? ' / ' + i.contact : ''), s: i.b.map(plain).join(' '), k: '퇴직 퇴사 ' + (i.k || ''), links: [{ l: '퇴직예정자 체크리스트에서 보기', u: '#retire-' + i.id }], seen: true })),
     ...ITEMS.map((i) => ({ t: i.t, c: i.contact || '신규 임용 안내문', s: i.b, k: '', links: i.links, seen: true })),
     ...PAGES.map((p) => ({ t: p.t, c: p.c, s: p.s, k: p.k, links: [{ l: '학교 원문 열기', u: p.u }], seen: Boolean(p.s) })),
@@ -323,7 +377,7 @@
         h('p', {}, (d.s.length > 260 ? d.s.slice(0, 260) + '…' : d.s) || '아직 검토한 요약이 없어요. 원문에서 확인해 주세요.'),
         h('div', { className: 'links' }, d.links.map((l) => ext(l.l, l.u))))))
         : h('p', {}, '‘출장’, ‘휴가’, ‘법인카드’처럼 업무 이름만 넣어 보세요.'),
-      h('p', { className: 'note' }, `행정실무 참고서 ${PAGES.length}개 페이지와 신규 임용·퇴직예정자 안내문, 부서 안내문에서 검색한 결과예요.`),
+      h('p', { className: 'note' }, `행정실무 참고서 ${PAGES.length}개 페이지와 신규 임용·퇴직예정자 안내문, 학사력, 부서 안내문에서 검색한 결과예요.`),
       h('div', { className: 'links' }, h('a', { href: '#rules', onclick: () => { ruleQuery = q; } }, `학교 규정에서 ‘${q}’ 찾기`)));
   }
 
@@ -553,12 +607,12 @@
   function render() {
     takeKey();
     const [view, ...rest] = location.hash.slice(1).split('-'), id = rest.join('-');
-    const page = view === 'home' || view === 'find' ? home() : view === 'retire' ? retire() : view === 'rules' ? rulesPage(id) : view === 'manual' ? manual() : view === 'guide' ? guide(id) : check(); // 첫 화면은 신규임용자 체크리스트입니다.
+    const page = view === 'home' || view === 'find' ? home() : view === 'retire' ? retire() : view === 'rules' ? rulesPage(id) : view === 'manual' ? manual() : view === 'cal' ? calendar(id) : view === 'guide' ? guide(id) : check(); // 첫 화면은 신규임용자 체크리스트입니다.
     // 제목과 바로 뒤의 안내, 검색, 진행률은 짙은 띠로 묶습니다.
     const nodes = page.flat().filter((n) => n), cut = nodes.findIndex((n) => !n.matches('h1, .back, .lead, .progress, .search, .links, .next.up'));
     const head = cut < 0 ? nodes.length : cut;
     main.replaceChildren(h('header', { className: 'hero' }, nodes.slice(0, head)), ...nodes.slice(head));
-    const cur = ['guide', 'find', 'rules', 'manual', 'budget'].includes(view) ? 'home' : ['home', 'retire'].includes(view) ? view : 'check';
+    const cur = ['guide', 'find', 'rules', 'manual', 'budget', 'cal'].includes(view) ? 'home' : ['home', 'retire'].includes(view) ? view : 'check';
     document.querySelectorAll('.top nav a').forEach((a) => (a.hash === '#' + cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (!first) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
     const spot = ['retire', 'budget', 'manual', 'rules'].includes(view) && id && document.getElementById(view + '-' + id);
