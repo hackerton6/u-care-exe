@@ -24,6 +24,8 @@ var files embed.FS
 const (
 	addr   = "127.0.0.1:38217" // 주소가 바뀌면 저장된 체크 기록이 안 보이므로 고정합니다.
 	origin = "http://" + addr
+
+	homepage = "https://hackerton6.github.io" // 프로그램이 켜져 있으면 홈페이지도 이 프로그램을 거쳐 묻습니다.
 )
 
 var aiURL = "https://hackathon.aipub.ulsan.ac.kr/v1/chat/completions"
@@ -38,18 +40,36 @@ func secretLine(n int) string {
 	return ""
 }
 
-func askAI(w http.ResponseWriter, r *http.Request) {
-	// 다른 웹사이트가 이 프로그램을 통해 묻지 못하게 합니다.
-	if r.Method != http.MethodPost || r.Header.Get("Origin") != origin {
+// 이 프로그램의 화면과 U-CARE 홈페이지만 물을 수 있습니다. 다른 웹사이트는 막습니다.
+func allowed(w http.ResponseWriter, r *http.Request) bool {
+	from := r.Header.Get("Origin")
+	if from == homepage {
+		w.Header().Set("Access-Control-Allow-Origin", homepage)
+		w.Header().Set("Vary", "Origin")
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Methods", "POST")
+			w.Header().Set("Access-Control-Allow-Headers", "content-type")
+			w.Header().Set("Access-Control-Allow-Private-Network", "true")
+			w.WriteHeader(http.StatusNoContent)
+			return false
+		}
+	}
+	if r.Method != http.MethodPost || from != origin && from != homepage {
 		http.Error(w, "forbidden", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func askAI(w http.ResponseWriter, r *http.Request) {
+	if !allowed(w, r) {
 		return
 	}
 	forward(w, r, aiURL, http.MaxBytesReader(w, r.Body, 1<<20), "Bearer "+secretLine(0))
 }
 
 func findRules(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || r.Header.Get("Origin") != origin {
-		http.Error(w, "forbidden", http.StatusBadRequest)
+	if !allowed(w, r) {
 		return
 	}
 	var in struct{ Q string }

@@ -211,18 +211,37 @@
     stopped: '답변을 멈췄어요.',
   };
   const aiKey = () => load('aiKey', '');
+  const PC = 'http://127.0.0.1:38217'; // 이 PC에 켜 둔 U-CARE.exe. 규정 MCP와 학교 AI에 대신 물어 줍니다.
   // 내부용 링크(주소 뒤 #ai=키)로 들어오면 키를 이 브라우저에 저장하고 주소창에서 지웁니다. # 뒤는 GitHub 서버로 보내지지 않습니다.
   function takeKey() {
     const m = /^#ai=([\w-]{8,})$/.exec(location.hash);
-    if (m) { save('aiKey', m[1]); history.replaceState(null, '', location.pathname + '#home'); }
+    if (m) save('aiKey', m[1]);
+    if (location.hash === '#pc') save('pc', true); // 프로그램과 함께 쓰는 링크
+    if (m || location.hash === '#pc') history.replaceState(null, '', location.pathname + '#home');
   }
-  async function* stream(messages, signal) {
+  // 프로그램이 꺼져 있으면 null, 켜져 있으면 { rules }를 돌려줍니다. rules가 null이면 규정 MCP만 안 되는 것입니다.
+  async function askPc(q, signal) {
+    let res;
+    try { res = await fetch(PC + '/api/rules', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }) }); } catch { return null; }
+    try {
+      if (!res.ok) return { rules: null };
+      const raw = await res.text(), line = raw.split(/\r?\n/).find((l) => l.startsWith('data:'));
+      const r = JSON.parse(line ? line.slice(5) : raw).result;
+      if (!r || r.isError) return { rules: null };
+      const rows = (r.structuredContent && r.structuredContent.result) || JSON.parse(r.content[0].text);
+      return { rules: rows.filter((x) => /^https:\/\//.test(x.url || '')).map((x) => ({
+        t: `${x.rule_title} ${x.article_no ? `제${x.article_no}조(${x.article_title})` : x.article_title || ''}`.trim(),
+        c: ['규정', x.rule_no, x.section, x.alignment_lost && '표의 결재권자 표시는 원문 확인 필요'].filter(Boolean).join(' / '),
+        s: String(x.text || '').replace(/\n*출처:\s*https?:\S+\s*$/, ''), links: [{ l: '규정 원문 열기', u: x.url }] })) };
+    } catch { return { rules: null }; }
+  }
+  async function* stream(messages, signal, pc) {
     let res;
     try {
-      res = await fetch(AI_URL, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + aiKey() },
+      res = await fetch(pc ? PC + '/api/ai' : AI_URL, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...(pc ? {} : { Authorization: 'Bearer ' + aiKey() }) },
         body: JSON.stringify({ model: AI_MODEL, messages, stream: true, temperature: 0.2, max_tokens: 4000 }) });
     } catch (e) { throw signal.aborted ? e : { code: 'network' }; }
-    if (!res.ok) throw { code: res.status === 401 || res.status === 403 ? 'key' : res.status === 429 ? 'busy' : 'ai' };
+    if (!res.ok) throw { code: res.status === 401 || res.status === 403 ? 'key' : res.status === 429 ? 'busy' : res.status === 502 ? 'network' : 'ai' };
     const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
       const { done, value } = await reader.read(); if (done) return;
@@ -249,11 +268,14 @@
     const wait = (t) => body.replaceChildren(h('p', { className: 'waiting' }, t));
     const end = (msg) => { stop.remove(); status.textContent = msg; };
     const again = () => { ask(q); render(); };
+    const pc = load('pc', false) || aiKey() ? await askPc(q, ctl.signal) : null, mcp = pc && pc.rules;
+    if (answer !== mine) return;
+    if (ctl.signal.aborted) { wait(FAIL.stopped); foot.replaceChildren(h('button', { className: 'btn small', onclick: again }, '다시 물어보기')); end(FAIL.stopped); return; }
     let rulesOk = true;
-    await loadRules().catch(() => { rulesOk = false; });
+    if (!mcp) await loadRules().catch(() => { rulesOk = false; });
     if (answer !== mine) return;
     const cut = (t) => (t.length > 1800 ? t.slice(0, 1800) + '…(뒷부분 생략)' : t);
-    const rules = rulesOk ? searchRules(q).hits.slice(0, 10).map(({ r, a }) => ({ t: `${r.t} ${a[0]}`, c: '규정 / ' + ruleMeta(r), s: cut(a[1]), links: [{ l: '규정 원문 열기', u: r.u }] })) : [];
+    const rules = mcp ? mcp.map((r) => ({ ...r, s: cut(r.s) })) : rulesOk ? searchRules(q).hits.slice(0, 10).map(({ r, a }) => ({ t: `${r.t} ${a[0]}`, c: '규정 / ' + ruleMeta(r), s: cut(a[1]), links: [{ l: '규정 원문 열기', u: r.u }] })) : [];
     const sources = [
       ...search(q, 8).filter((d) => d.s && d.links && d.links.length).map((d) => ({ t: d.t, c: PAGES.some((p) => p.t === d.t && p.c === d.c) ? '행정실무 참고서 / ' + d.c : d.c, s: cut(d.s), links: d.links })),
       ...rules];
@@ -261,19 +283,20 @@
     const found = () => rules.length > 0 && h('div', { className: 'basis' }, h('h3', {}, '찾은 규정 조문'), h('ul', {}, rules.slice(0, 4).map((s, i) => row(s, i + 1, true))));
     const put = (...x) => foot.replaceChildren(...x.filter(Boolean));
     if (!sources.length) { const t = '학교 자료에서 관련 내용을 찾지 못했어요. 업무 이름을 넣어 다시 물어봐 주세요.'; wait(t); end(t); return; }
-    if (!aiKey()) { const t = 'AI 답변은 교직원에게 나눠 준 내부용 링크로 들어오면 볼 수 있어요. 대신 찾은 규정 조문을 보여 드려요.'; wait(t); end(t); put(found()); return; }
+    if (!pc && !aiKey()) { const t = load('pc', false) ? 'U-CARE.exe가 꺼져 있거나 옛 버전이에요. 이 PC에서 최신 프로그램을 켜고 다시 물어봐 주세요. 대신 찾은 규정 조문을 보여 드려요.' : 'AI 답변은 교직원에게 나눠 준 내부용 링크로 들어오면 볼 수 있어요. 대신 찾은 규정 조문을 보여 드려요.'; wait(t); end(t); put(found()); return; }
     wait('자료를 읽고 답을 쓰고 있어요.');
     const show = (text) => body.replaceChildren(...answerBody(text, sources));
     const finish = (text, note) => {
       const used = [...new Set([...text.matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) => m[1].split(',').map(Number)))].filter((n) => sources[n - 1]).sort((a, b) => a - b);
       put(note && h('p', { className: 'note' }, note),
         used.length > 0 && h('div', { className: 'basis' }, h('h3', {}, '답변의 근거'), h('ul', {}, used.map((n) => row(sources[n - 1], n)))),
-        h('p', { className: 'note' }, 'AI가 쓴 답변이라 틀릴 수 있어요. 금액, 기한, 자격은 근거 원문이나 담당 부서에서 확인해 주세요. 질문은 학교 AI로 보내지니 개인정보는 넣지 마세요.'));
+        h('p', { className: 'note' }, 'AI가 쓴 답변이라 틀릴 수 있어요. 금액, 기한, 자격은 근거 원문이나 담당 부서에서 확인해 주세요. 질문은 학교 AI로 보내지니 개인정보는 넣지 마세요.'),
+        h('p', { className: 'note' }, mcp ? '규정은 학교 규정 MCP에서 찾았어요.' : '규정은 홈페이지에 담아 둔 자료에서 찾았어요.'));
     };
     let raw = '', text = '', long = false;
     try {
       const user = `오늘 날짜: ${ymd(new Date())}\n\n<자료>\n${sources.map((s, i) => `[${i + 1}] ${s.t} (${s.c})\n${s.s}`).join('\n\n')}\n</자료>\n\n<질문>\n${q.slice(0, 500)}\n</질문>`;
-      for await (const p of stream([{ role: 'system', content: AI_RULES }, { role: 'user', content: user }], ctl.signal)) {
+      for await (const p of stream([{ role: 'system', content: AI_RULES }, { role: 'user', content: user }], ctl.signal, pc)) {
         raw += p.text; long = long || p.cut;
         const v = visible(raw); if (v !== text) { text = v; show(text); }
       }
