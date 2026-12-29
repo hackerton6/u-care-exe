@@ -231,8 +231,8 @@
     }).sort((a, b) => b.score - a.score).filter((x, _, all) => x.score > 0.8 && x.score >= all[0].score * 0.3).slice(0, max).map((x) => x.d);
   }
 
-  // AI 답변: 브라우저가 학교 AI(교내망·VPN 전용)에 바로 묻습니다. 키는 코드에 넣지 않고 쓰는 사람의 브라우저에만 저장합니다.
-  const AI_URL = 'https://hackathon.aipub.ulsan.ac.kr/v1/chat/completions', AI_MODEL = 'qwen3.8-flash-next';
+  // AI 답변: 이 PC의 U-CARE.exe를 거쳐 학교 AI(교내망·VPN 전용)에 묻습니다. 학교 AI는 브라우저가 바로 묻는 것을 받지 않습니다.
+  const AI_MODEL = 'qwen3.8-flash-next';
   const AI_RULES = `당신은 울산대학교 교직원의 업무를 돕는 안내 도우미입니다. 사용자가 보낸 <자료>만 근거로 <질문>에 답하세요.
 
 규칙
@@ -269,8 +269,10 @@
     ai: '학교 AI가 답을 쓰지 못했어요. 잠시 뒤에 다시 물어봐 주세요.',
     stopped: '답변을 멈췄어요.',
   };
+  const FROM_MCP = '규정은 학교 규정 MCP에서 찾았어요.';
   const aiKey = () => load('aiKey', '');
   const PC = 'http://127.0.0.1:38217'; // 이 PC에 켜 둔 U-CARE.exe. 규정 MCP와 학교 AI에 대신 물어 줍니다.
+  const RELAY = 'https://u-care-relay.hackerton6.workers.dev'; // 중계 서버. 프로그램 없이도 규정 MCP를 찾아 줍니다. 학교 AI는 밖에서 닿지 않아 여기로 묻지 않습니다.
   // 내부용 링크(주소 뒤 #ai=키)로 들어오면 키를 이 브라우저에 저장하고 주소창에서 지웁니다. # 뒤는 GitHub 서버로 보내지지 않습니다.
   function takeKey() {
     const m = /^#ai=([\w-]{8,})$/.exec(location.hash);
@@ -278,26 +280,26 @@
     if (location.hash === '#pc') save('pc', true); // 프로그램과 함께 쓰는 링크
     if (m || location.hash === '#pc') history.replaceState(null, '', location.pathname + '#home');
   }
-  // 프로그램이 꺼져 있으면 null, 켜져 있으면 { rules }를 돌려줍니다. rules가 null이면 규정 MCP만 안 되는 것입니다.
-  async function askPc(q, signal) {
+  // base는 PC나 RELAY입니다. 연결이 안 되면 null, 되면 { base, rules }를 돌려줍니다. rules가 null이면 규정 MCP만 안 되는 것입니다.
+  async function askVia(base, q, signal) {
     let res;
-    try { res = await fetch(PC + '/api/rules', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }) }); } catch { return null; }
+    try { res = await fetch(base + '/api/rules', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }) }); } catch { return null; }
     try {
-      if (!res.ok) return { rules: null };
+      if (!res.ok) return { base, rules: null };
       const raw = await res.text(), line = raw.split(/\r?\n/).find((l) => l.startsWith('data:'));
       const r = JSON.parse(line ? line.slice(5) : raw).result;
-      if (!r || r.isError) return { rules: null };
+      if (!r || r.isError) return { base, rules: null };
       const rows = (r.structuredContent && r.structuredContent.result) || JSON.parse(r.content[0].text);
-      return { rules: rows.filter((x) => /^https:\/\//.test(x.url || '')).map((x) => ({
+      return { base, rules: rows.filter((x) => /^https:\/\//.test(x.url || '')).map((x) => ({
         t: `${x.rule_title} ${x.article_no ? `제${x.article_no}조(${x.article_title})` : x.article_title || ''}`.trim(),
         c: ['규정', x.rule_no, x.section, x.alignment_lost && '표의 결재권자 표시는 원문 확인 필요'].filter(Boolean).join(' / '),
         s: String(x.text || '').replace(/\n*출처:\s*https?:\S+\s*$/, ''), links: [{ l: '규정 원문 열기', u: x.url }] })) };
-    } catch { return { rules: null }; }
+    } catch { return { base, rules: null }; }
   }
-  async function* stream(messages, signal, pc) {
+  async function* stream(messages, signal) {
     let res;
     try {
-      res = await fetch(pc ? PC + '/api/ai' : AI_URL, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...(pc ? {} : { Authorization: 'Bearer ' + aiKey() }) },
+      res = await fetch(PC + '/api/ai', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: AI_MODEL, messages, stream: true, temperature: 0.2, max_tokens: 4000 }) });
     } catch (e) { throw signal.aborted ? e : { code: 'network' }; }
     if (!res.ok) throw { code: res.status === 401 || res.status === 403 ? 'key' : res.status === 429 ? 'busy' : res.status === 502 ? 'network' : 'ai' };
@@ -327,7 +329,10 @@
     const wait = (t) => body.replaceChildren(h('p', { className: 'waiting' }, t));
     const end = (msg) => { stop.remove(); status.textContent = msg; };
     const again = () => { ask(q); render(); };
-    const pc = load('pc', false) || aiKey() ? await askPc(q, ctl.signal) : null, mcp = pc && pc.rules;
+    // 내부용 링크로 들어온 사람은 프로그램에 먼저 묻고, 안 되면 중계 서버에서 규정만 찾습니다.
+    let via = null;
+    for (const base of [(load('pc', false) || aiKey()) && PC, RELAY]) if (base && !via && !ctl.signal.aborted) via = await askVia(base, q, ctl.signal);
+    const mcp = via && via.rules, inside = load('pc', false) || aiKey();
     if (answer !== mine) return;
     if (ctl.signal.aborted) { wait(FAIL.stopped); foot.replaceChildren(h('button', { className: 'btn small', onclick: again }, '다시 물어보기')); end(FAIL.stopped); return; }
     let rulesOk = true;
@@ -342,7 +347,7 @@
     const found = () => rules.length > 0 && h('div', { className: 'basis' }, h('h3', {}, '찾은 규정 조문'), h('ul', {}, rules.slice(0, 4).map((s, i) => row(s, i + 1, true))));
     const put = (...x) => foot.replaceChildren(...x.filter(Boolean));
     if (!sources.length) { const t = '학교 자료에서 관련 내용을 찾지 못했어요. 업무 이름을 넣어 다시 물어봐 주세요.'; wait(t); end(t); return; }
-    if (!pc && !aiKey()) { const t = load('pc', false) ? 'U-CARE.exe가 꺼져 있거나 옛 버전이에요. 이 PC에서 최신 프로그램을 켜고 다시 물어봐 주세요. 대신 찾은 규정 조문을 보여 드려요.' : 'AI 답변은 교직원에게 나눠 준 내부용 링크로 들어오면 볼 수 있어요. 대신 찾은 규정 조문을 보여 드려요.'; wait(t); end(t); put(found()); return; }
+    if (!(via && via.base === PC)) { const t = inside ? 'AI 답변을 받으려면 이 PC에서 최신 U-CARE.exe를 켜고, 브라우저가 로컬 네트워크 접근을 물으면 허용해 주세요. 대신 찾은 규정 조문을 보여 드려요.' : 'AI 답변은 교직원에게 나눠 준 내부용 링크로 들어오면 볼 수 있어요. 대신 찾은 규정 조문을 보여 드려요.'; wait(t); end(t); put(found(), mcp && h('p', { className: 'note' }, FROM_MCP)); return; }
     wait('자료를 읽고 답을 쓰고 있어요.');
     const show = (text) => body.replaceChildren(...answerBody(text, sources));
     const finish = (text, note) => {
@@ -350,12 +355,12 @@
       put(note && h('p', { className: 'note' }, note),
         used.length > 0 && h('div', { className: 'basis' }, h('h3', {}, '답변의 근거'), h('ul', {}, used.map((n) => row(sources[n - 1], n)))),
         h('p', { className: 'note' }, 'AI가 쓴 답변이라 틀릴 수 있어요. 금액, 기한, 자격은 근거 원문이나 담당 부서에서 확인해 주세요. 질문은 학교 AI로 보내지니 개인정보는 넣지 마세요.'),
-        h('p', { className: 'note' }, mcp ? '규정은 학교 규정 MCP에서 찾았어요.' : '규정은 홈페이지에 담아 둔 자료에서 찾았어요.'));
+        h('p', { className: 'note' }, mcp ? FROM_MCP : '규정은 홈페이지에 담아 둔 자료에서 찾았어요.'));
     };
     let raw = '', text = '', long = false;
     try {
       const user = `오늘 날짜: ${ymd(new Date())}\n\n<자료>\n${sources.map((s, i) => `[${i + 1}] ${s.t} (${s.c})\n${s.s}`).join('\n\n')}\n</자료>\n\n<질문>\n${q.slice(0, 500)}\n</질문>`;
-      for await (const p of stream([{ role: 'system', content: AI_RULES }, { role: 'user', content: user }], ctl.signal, pc)) {
+      for await (const p of stream([{ role: 'system', content: AI_RULES }, { role: 'user', content: user }], ctl.signal)) {
         raw += p.text; long = long || p.cut;
         const v = visible(raw); if (v !== text) { text = v; show(text); }
       }
